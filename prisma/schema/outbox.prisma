@@ -1,11 +1,24 @@
-model Outbox {
-    id        String   @id @default(uuid())
-    eventType String
-    code      String
-    email     String
-    status    OUTBOX_STATUS @default(PENDING)
+model OutBox {
+    id      Int    @id @default(autoincrement())
+    typeEvent TYPE_EVENT
+    status    OUTBOX_STATUS
+
+    referenceId Int
+
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
+}
 
-    @@unique([email, eventType])
+model Notification {
+    id      Int    @id @default(autoincrement())
+    hashKey Int    @unique
+    content String
+
+    typeEvent TYPE_EVENT
+    status    NOTIFICATION_STATUS
+
+    receiverId String
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
 }
