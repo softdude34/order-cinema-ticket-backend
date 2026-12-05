@@ -8,6 +8,7 @@ import { AppService } from './app.service';
 import { EmailModule } from './module/core-module/infra/email/email.module';
 import { PrismaModule } from './module/core-module/infra/prisma/prisma.module';
 import { RedisModule } from './module/core-module/infra/redis/redis.module';
+import { RabbitmqModule } from './module/core-module/infra/rabbitmq/rabbitmq.module';
 import { ErrorException } from './core/exception/error.exception';
 import { AuthenticationGuard } from './core/guard/authentication.guard';
 import { ThrottlerBehindProxyGuard } from './core/guard/proxy.ratelimit.guard';
@@ -79,6 +80,7 @@ import { AiSupportModule } from './module/ai-support/ai-support.module';
     PrismaModule,
     EmailModule,
     RedisModule,
+    RabbitmqModule,
     HttpModule,
     FilmModule,
     CinemaModule,
