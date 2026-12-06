@@ -11,7 +11,6 @@ model OutBox {
 
 model Notification {
     id      Int    @id @default(autoincrement())
-    hashKey Int    @unique
     content String
 
     typeEvent TYPE_EVENT

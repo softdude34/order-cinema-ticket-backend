@@ -34,6 +34,8 @@ import { OrderModule } from './module/core-module/order/order.module';
 import { MetricsModule } from './module/core-module/infra/metrics/metrics.module';
 import { SyncDataCronJobModule } from './background/sync-data-cron-job/sync-data-cron-job.module';
 import { AiSupportModule } from './module/ai-support/ai-support.module';
+import { NotificationModule } from './module/core-module/notification';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -87,6 +89,7 @@ import { AiSupportModule } from './module/ai-support/ai-support.module';
     SeatModule,
     TicketModule,
     UserModule,
+    NotificationModule,
     SyncDataCronJobModule,
     AiSupportModule,
     OutboxCronJobModule,

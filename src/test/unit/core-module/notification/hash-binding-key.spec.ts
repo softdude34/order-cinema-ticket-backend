@@ -1,7 +1,5 @@
-import {
-  NOTIFICATION_BINDING_KEYS,
-  hashNotificationBindingKey,
-} from '../../../../module/core-module/notification/hash-binding-key';
+import { hashNotificationBindingKey } from '../../../../module/core-module/notification/hash-binding-key';
+import { NOTIFICATION_BINDING_KEYS } from '../../../../module/core-module/notification/type';
 
 describe('hashNotificationBindingKey', () => {
   it('always returns one of the configured binding keys', () => {
