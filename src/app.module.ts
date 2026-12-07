@@ -8,6 +8,7 @@ import { AppService } from './app.service';
 import { EmailModule } from './module/core-module/infra/email/email.module';
 import { PrismaModule } from './module/core-module/infra/prisma/prisma.module';
 import { RedisModule } from './module/core-module/infra/redis/redis.module';
+import { RabbitmqModule } from './module/core-module/infra/rabbitmq/rabbitmq.module';
 import { ErrorException } from './core/exception/error.exception';
 import { AuthenticationGuard } from './core/guard/authentication.guard';
 import { ThrottlerBehindProxyGuard } from './core/guard/proxy.ratelimit.guard';
@@ -33,6 +34,8 @@ import { OrderModule } from './module/core-module/order/order.module';
 import { MetricsModule } from './module/core-module/infra/metrics/metrics.module';
 import { SyncDataCronJobModule } from './background/sync-data-cron-job/sync-data-cron-job.module';
 import { AiSupportModule } from './module/ai-support/ai-support.module';
+import { NotificationModule } from './module/core-module/notification';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -79,12 +82,14 @@ import { AiSupportModule } from './module/ai-support/ai-support.module';
     PrismaModule,
     EmailModule,
     RedisModule,
+    RabbitmqModule,
     HttpModule,
     FilmModule,
     CinemaModule,
     SeatModule,
     TicketModule,
     UserModule,
+    NotificationModule,
     SyncDataCronJobModule,
     AiSupportModule,
     OutboxCronJobModule,

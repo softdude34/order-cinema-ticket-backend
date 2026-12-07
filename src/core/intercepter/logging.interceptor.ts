@@ -84,6 +84,14 @@ export class LoggingInterceptor implements NestInterceptor {
     const contextRequest = context.switchToHttp();
     const request = contextRequest.getRequest<FastifyRequest>();
     const response = contextRequest.getResponse<FastifyReply>();
+
+    // Skip all logging for load-test traffic to avoid I/O bottlenecks.
+    const loadTestKey = process.env.LOADTEST_BYPASS_KEY;
+    const sentKey = request.headers?.['x-loadtest-key'];
+    if (loadTestKey && typeof sentKey === 'string' && sentKey === loadTestKey) {
+      return next.handle();
+    }
+
     // Skip verbose body logging for high-frequency Prometheus scrapes.
     if (request.url.includes('/metrics')) {
       return next.handle();

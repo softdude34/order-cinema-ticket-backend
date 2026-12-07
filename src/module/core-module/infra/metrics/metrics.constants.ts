@@ -36,7 +36,8 @@ export const HTTP_HISTOGRAM_BUCKETS = [0.05, 0.1, 0.3, 0.5, 1, 2, 5];
 export type CronJobName =
   | 'expire_pending_orders'
   | 'remove_outbox_exp'
-  | 'sync_data_glu';
+  | 'sync_data_glu'
+  | 'retry_notifications';
 
 export type SearchTarget = 'film' | 'cinema' | 'seat';
 

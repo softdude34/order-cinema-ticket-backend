@@ -34,6 +34,10 @@ const { RedisModule } =
   require('../../../module/core-module/infra/redis/redis.module') as {
     RedisModule: unknown;
   };
+const { RabbitmqModule } =
+  require('../../../module/core-module/infra/rabbitmq/rabbitmq.module') as {
+    RabbitmqModule: unknown;
+  };
 describe('Module Definitions', () => {
   it('all module classes should be defined', () => {
     expect(AppModule).toBeDefined();
@@ -45,5 +49,6 @@ describe('Module Definitions', () => {
     expect(TicketModule).toBeDefined();
     expect(EmailModule).toBeDefined();
     expect(RedisModule).toBeDefined();
+    expect(RabbitmqModule).toBeDefined();
   });
 });

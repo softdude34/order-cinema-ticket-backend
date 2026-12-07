@@ -3,7 +3,7 @@
  *
  * Canonical terms (CONTEXT.md): User, Cinema, Room, Seat, Film,
  * FilmOfCinema, ShowTime, Ticket, Order, Session, SupportConversation,
- * SupportMessage, SupportDocument, Outbox.
+ * SupportMessage, SupportDocument, EmailOutbox.
  *
  * Assumes empty DB (run via `pnpm db:setup` = db push --force-reset + seed).
  * Rerun without reset will hit unique keys (cinema_id / film_id / email).
@@ -486,8 +486,8 @@ async function main() {
     });
   }
 
-  // 11. Outbox: respects @@unique([email, eventType]).
-  await prisma.outbox.createMany({
+  // 11. Email outbox: respects @@unique([email, eventType]).
+  await prisma.emailOutbox.createMany({
     data: [
       {
         eventType: 'send_verify_code',

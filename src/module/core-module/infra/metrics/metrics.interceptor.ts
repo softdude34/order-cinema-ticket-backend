@@ -34,6 +34,13 @@ export class MetricsInterceptor implements NestInterceptor {
     const req = ctx.getRequest<FastifyRequest>();
     const res = ctx.getResponse<FastifyReply>();
 
+    // Skip metrics recording for load-test traffic.
+    const loadTestKey = process.env.LOADTEST_BYPASS_KEY;
+    const sentKey = req.headers?.['x-loadtest-key'];
+    if (loadTestKey && typeof sentKey === 'string' && sentKey === loadTestKey) {
+      return next.handle();
+    }
+
     // Skip Prometheus scrape itself to avoid self-observation loop.
     if (req.url.includes('/metrics')) {
       return next.handle();

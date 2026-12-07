@@ -132,7 +132,12 @@ async function bootstrap() {
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ trustProxy: trustProxy as never }),
+    new FastifyAdapter({
+      trustProxy: trustProxy as never,
+      keepAliveTimeout: 120_000,
+      requestTimeout: 0,
+      connectionTimeout: 0,
+    }),
   );
   const configService = app.get(ConfigService);
 
@@ -340,7 +345,7 @@ async function bootstrap() {
     }
 
     await app.startAllMicroservices();
-    await app.listen(Number(port), '0.0.0.0');
+    await app.listen({ port: Number(port), host: '0.0.0.0', backlog: 65535 });
   }
 }
 void bootstrap();
