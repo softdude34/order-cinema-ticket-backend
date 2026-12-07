@@ -1,3 +1,15 @@
+model EmailOutbox {
+    id        String   @id @default(uuid())
+    eventType String
+    code      String
+    email     String
+    status    EMAIL_OUTBOX_STATUS @default(PENDING)
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@unique([email, eventType])
+}
+
 model OutBox {
     id      Int    @id @default(autoincrement())
     typeEvent TYPE_EVENT

@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EMAIL_OUTBOX_STATUS } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { EVENT_NAME } from '../../infra/email/constant/event.constant';
@@ -96,7 +97,7 @@ export class AuthService {
     if (outBox.eventType !== EVENT_NAME.SEND_VERIFY_CODE) {
       throw new BadRequestException('Invalid verification request');
     }
-    if (outBox.status === 'PROCESSED') {
+    if (outBox.status === EMAIL_OUTBOX_STATUS.PROCESSED) {
       throw new BadRequestException(
         'This verification code has already been used',
       );
@@ -122,7 +123,10 @@ export class AuthService {
 
     await Promise.all([
       this.userService.activateUser(dto.email),
-      this.outboxService.updateOutboxMessage(outBox.id, 'PROCESSED'),
+      this.outboxService.updateOutboxMessage(
+        outBox.id,
+        EMAIL_OUTBOX_STATUS.PROCESSED,
+      ),
     ]);
 
     return true;
@@ -177,7 +181,7 @@ export class AuthService {
     if (!outBox) {
       throw new NotFoundException('Code is expired or system has some errors');
     }
-    if (outBox.status === 'PROCESSED') {
+    if (outBox.status === EMAIL_OUTBOX_STATUS.PROCESSED) {
       throw new BadRequestException('This reset code has already been used');
     }
     if (Date.now() - new Date(outBox.createdAt).getTime() > CODE_EXPIRY_MS) {
@@ -205,7 +209,10 @@ export class AuthService {
 
     await Promise.all([
       this.userService.updatePasswordHash(dto.email, hashedPassword),
-      this.outboxService.updateOutboxMessage(dto.outBoxId, 'PROCESSED'),
+      this.outboxService.updateOutboxMessage(
+        dto.outBoxId,
+        EMAIL_OUTBOX_STATUS.PROCESSED,
+      ),
     ]);
 
     return true;
