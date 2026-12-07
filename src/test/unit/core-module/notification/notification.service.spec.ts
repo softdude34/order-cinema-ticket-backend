@@ -45,9 +45,12 @@ describe('NotificationService', () => {
   let update: jest.Mock;
   let remove: jest.Mock;
   let outBoxCreate: jest.Mock;
+  let outBoxUpdateMany: jest.Mock;
+  let notificationUpdateMany: jest.Mock;
   let transaction: jest.Mock;
   let areAllQueuesOverloaded: jest.Mock;
   let publish: jest.Mock;
+  let logger: { error: jest.Mock };
   let service: NotificationService;
 
   beforeEach(() => {
@@ -58,12 +61,15 @@ describe('NotificationService', () => {
     update = jest.fn();
     remove = jest.fn();
     outBoxCreate = jest.fn();
+    outBoxUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    notificationUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     areAllQueuesOverloaded = jest.fn();
     publish = jest.fn();
+    logger = { error: jest.fn() };
 
     const tx = {
-      notification: { create },
-      outBox: { create: outBoxCreate },
+      notification: { create, updateMany: notificationUpdateMany },
+      outBox: { create: outBoxCreate, updateMany: outBoxUpdateMany },
     };
 
     transaction = jest.fn((callback: (client: typeof tx) => Promise<unknown>) =>
@@ -87,6 +93,7 @@ describe('NotificationService', () => {
       } as never,
       { areAllQueuesOverloaded } as never,
       { publish } as never,
+      logger as never,
     );
   });
 
@@ -196,7 +203,7 @@ describe('NotificationService', () => {
       expect(publish).not.toHaveBeenCalled();
     });
 
-    it('throws and leaves rows untouched when publish returns false', async () => {
+    it('marks rows FAILED when publish returns false', async () => {
       areAllQueuesOverloaded.mockResolvedValue(false);
       create.mockImplementation(({ data }: { data: Notification }) =>
         Promise.resolve({ ...data, id: 1 }),
@@ -211,10 +218,30 @@ describe('NotificationService', () => {
         ServiceUnavailableException,
       );
 
-      expect(update).not.toHaveBeenCalled();
+      expect(outBoxUpdateMany).toHaveBeenCalledWith({
+        where: { id: 10, status: OUTBOX_STATUS.PROCESSING },
+        data: { status: OUTBOX_STATUS.FAILED },
+      });
+      expect(notificationUpdateMany).toHaveBeenCalledWith({
+        where: {
+          id: 1,
+          status: {
+            in: [
+              NOTIFICATION_STATUS.PENDING,
+              NOTIFICATION_STATUS.WAIT,
+              NOTIFICATION_STATUS.FAILED,
+            ],
+          },
+        },
+        data: {
+          status: NOTIFICATION_STATUS.FAILED,
+          attempts: { increment: 1 },
+          lastError: 'Notification could not be published to RabbitMQ',
+        },
+      });
     });
 
-    it('propagates publish errors without changing statuses', async () => {
+    it('marks rows FAILED and rethrows publish errors', async () => {
       const error = new Error('broker down');
       areAllQueuesOverloaded.mockResolvedValue(false);
       create.mockImplementation(({ data }: { data: Notification }) =>
@@ -228,7 +255,18 @@ describe('NotificationService', () => {
 
       await expect(service.sendNotification(createDto)).rejects.toBe(error);
 
-      expect(update).not.toHaveBeenCalled();
+      expect(outBoxUpdateMany).toHaveBeenCalledWith({
+        where: { id: 10, status: OUTBOX_STATUS.PROCESSING },
+        data: { status: OUTBOX_STATUS.FAILED },
+      });
+      expect(notificationUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: NOTIFICATION_STATUS.FAILED,
+            lastError: 'broker down',
+          }),
+        }),
+      );
     });
   });
 

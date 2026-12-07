@@ -11,6 +11,7 @@ import {
   type Notification,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { MyLogger } from '../infra/logger/logger.service';
 import { PrismaService } from '../infra/prisma/prisma.service';
 import { RabbitmqService } from '../infra/rabbitmq/rabbitmq.service';
 import { CreateNotificationDto } from './dto/create-notification.dto';
@@ -24,12 +25,16 @@ import type {
 } from './notification.interface';
 import { NOTIFICATION_EXCHANGE } from './type';
 
+const CONTEXT = 'NotificationService';
+const MAX_LAST_ERROR_LENGTH = 1_000;
+
 @Injectable()
 export class NotificationService implements NotificationInterface {
   constructor(
     private readonly prismaService: PrismaService,
     private readonly loadBalancerService: LoadBalancerService,
     private readonly rabbitmqService: RabbitmqService,
+    private readonly logger: MyLogger,
   ) {}
 
   async createNotification(dto: CreateNotificationDto): Promise<Notification> {
@@ -83,22 +88,74 @@ export class NotificationService implements NotificationInterface {
       },
     );
 
-    const published = await this.rabbitmqService.publish({
-      exchange: NOTIFICATION_EXCHANGE,
-      bindingKey,
-      payload: {
-        notificationId: notification.id,
-        outboxId: outBox.id,
-      },
-    });
+    try {
+      const published = await this.rabbitmqService.publish({
+        exchange: NOTIFICATION_EXCHANGE,
+        bindingKey,
+        payload: {
+          notificationId: notification.id,
+          outboxId: outBox.id,
+        },
+      });
 
-    if (!published) {
-      throw new ServiceUnavailableException(
-        'Notification could not be published to RabbitMQ',
-      );
+      if (!published) {
+        throw new ServiceUnavailableException(
+          'Notification could not be published to RabbitMQ',
+        );
+      }
+    } catch (error) {
+      await this.markPublishFailed(notification.id, outBox.id, error);
+      throw error;
     }
 
     return notification;
+  }
+
+  private async markPublishFailed(
+    notificationId: number,
+    outBoxId: number,
+    error: unknown,
+  ): Promise<void> {
+    const lastError = this.toErrorMessage(error).slice(
+      0,
+      MAX_LAST_ERROR_LENGTH,
+    );
+
+    try {
+      await this.prismaService.$transaction(async (tx) => {
+        await tx.outBox.updateMany({
+          where: { id: outBoxId, status: OUTBOX_STATUS.PROCESSING },
+          data: { status: OUTBOX_STATUS.FAILED },
+        });
+
+        await tx.notification.updateMany({
+          where: {
+            id: notificationId,
+            status: {
+              in: [
+                NOTIFICATION_STATUS.PENDING,
+                NOTIFICATION_STATUS.WAIT,
+                NOTIFICATION_STATUS.FAILED,
+              ],
+            },
+          },
+          data: {
+            status: NOTIFICATION_STATUS.FAILED,
+            attempts: { increment: 1 },
+            lastError,
+          },
+        });
+      });
+    } catch (markError) {
+      this.logger.error(
+        `Failed to mark notification ${notificationId} FAILED: ${this.toErrorMessage(markError)}`,
+        CONTEXT,
+      );
+    }
+  }
+
+  private toErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : 'unknown error';
   }
 
   async findNotifications(

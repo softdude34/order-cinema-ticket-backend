@@ -13,3 +13,12 @@ export const NOTIFICATION_BINDING_KEYS = [
 ] as const;
 
 export type NotificationBindingKey = (typeof NOTIFICATION_BINDING_KEYS)[number];
+
+/** Số notification tối đa được xử lý trong một tick cron. */
+export const NOTIFICATION_RETRY_BATCH_SIZE = 100;
+
+/** Tổng số lần thử tối đa trước khi notification bị bỏ retry. */
+export const NOTIFICATION_RETRY_MAX_ATTEMPTS = 10;
+
+/** OutBox PROCESSING quá lâu được coi là mất message và cho phép retry lại. */
+export const NOTIFICATION_STALE_PROCESSING_MS = 5 * 60 * 1000;

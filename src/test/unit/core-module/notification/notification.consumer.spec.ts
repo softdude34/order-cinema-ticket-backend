@@ -112,7 +112,7 @@ describe('NotificationConsumer', () => {
         },
         typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
       },
-      data: { status: NOTIFICATION_STATUS.SENT },
+      data: { status: NOTIFICATION_STATUS.SENT, lastError: null },
     });
   });
 
@@ -166,5 +166,38 @@ describe('NotificationConsumer', () => {
       expect.stringContaining('database down'),
       'NotificationConsumer',
     );
+  });
+
+  it('marks OutBox and Notification FAILED when processing fails', async () => {
+    transaction.mockRejectedValueOnce(new Error('processing failed'));
+
+    const handler = await start();
+    await expect(handler({ payload })).resolves.toBeUndefined();
+
+    expect(outBoxUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: payload.outboxId,
+        referenceId: payload.notificationId,
+        status: OUTBOX_STATUS.PROCESSING,
+      },
+      data: { status: OUTBOX_STATUS.FAILED },
+    });
+    expect(notificationUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: payload.notificationId,
+        typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
+        status: {
+          in: [
+            NOTIFICATION_STATUS.PENDING,
+            NOTIFICATION_STATUS.WAIT,
+            NOTIFICATION_STATUS.FAILED,
+          ],
+        },
+      },
+      data: {
+        status: NOTIFICATION_STATUS.FAILED,
+        lastError: 'processing failed',
+      },
+    });
   });
 });

@@ -7,6 +7,7 @@ import type { NotificationMessage } from './notification.interface';
 import { NOTIFICATION_BINDING_KEYS, NOTIFICATION_EXCHANGE } from './type';
 
 const CONTEXT = 'NotificationConsumer';
+const MAX_LAST_ERROR_LENGTH = 1_000;
 
 export const NOTIFICATION_CONSUMER_PREFETCH = 20;
 
@@ -48,10 +49,54 @@ export class NotificationConsumer implements OnModuleInit {
     try {
       await this.processNotification(payload);
     } catch (error) {
-      // No retry/DLQ yet: ack the message and leave PENDING/PROCESSING for the
-      // future reconciliation pipeline.
+      const message = this.toErrorMessage(error);
       this.logger.error(
-        `Failed to process notification ${payload.notificationId}: ${this.toErrorMessage(error)}`,
+        `Failed to process notification ${payload.notificationId}: ${message}`,
+        CONTEXT,
+      );
+      // No DLQ: mark the delivery FAILED so the retry cron owns the retry.
+      await this.markFailed(payload, message);
+    }
+  }
+
+  private async markFailed(
+    payload: NotificationMessage,
+    message: string,
+  ): Promise<void> {
+    const lastError = message.slice(0, MAX_LAST_ERROR_LENGTH);
+
+    try {
+      await this.prismaService.$transaction(async (tx) => {
+        await tx.outBox.updateMany({
+          where: {
+            id: payload.outboxId,
+            referenceId: payload.notificationId,
+            status: OUTBOX_STATUS.PROCESSING,
+          },
+          data: { status: OUTBOX_STATUS.FAILED },
+        });
+
+        await tx.notification.updateMany({
+          where: {
+            id: payload.notificationId,
+            typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
+            status: {
+              in: [
+                NOTIFICATION_STATUS.PENDING,
+                NOTIFICATION_STATUS.WAIT,
+                NOTIFICATION_STATUS.FAILED,
+              ],
+            },
+          },
+          data: {
+            status: NOTIFICATION_STATUS.FAILED,
+            lastError,
+          },
+        });
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to mark notification ${payload.notificationId} FAILED: ${this.toErrorMessage(error)}`,
         CONTEXT,
       );
     }
@@ -80,7 +125,7 @@ export class NotificationConsumer implements OnModuleInit {
           },
           typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
         },
-        data: { status: NOTIFICATION_STATUS.SENT },
+        data: { status: NOTIFICATION_STATUS.SENT, lastError: null },
       });
 
       if (notification.count === 0) {

@@ -19,6 +19,9 @@ model OutBox {
 
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
+
+    @@unique([referenceId, typeEvent])
+    @@index([status, updatedAt])
 }
 
 model Notification {
@@ -30,6 +33,11 @@ model Notification {
 
     receiverId String
 
+    attempts  Int     @default(0)
+    lastError String?
+
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
+
+    @@index([status, createdAt])
 }

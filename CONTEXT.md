@@ -72,6 +72,14 @@ _Avoid_: Invalid credentials, Invalid login
 An internal web message addressed to one User, distinct from email.
 _Avoid_: Email, Alert, Message
 
+**NotificationDelivery**:
+The act of getting one Notification to its User. A Notification is `WAIT` while capacity is unavailable, `FAILED` when the last delivery attempt failed and may be retried, and `SENT` once delivered.
+_Avoid_: Outbox row, Queue message, Job
+
+**NotificationRetry**:
+A bounded re-attempt to deliver a `WAIT` or `FAILED` Notification. Retries stop after a fixed number of failed attempts.
+_Avoid_: Retry loop, Reconciler
+
 ### Discovery (defined, not yet implemented)
 
 **EventTracking**:
