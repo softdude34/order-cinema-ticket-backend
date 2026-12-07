@@ -52,6 +52,7 @@ enum OUTBOX_STATUS {
     PROCESSING
     FAILED
     WAITING
+    DONE
 }
 
 
@@ -59,4 +60,5 @@ enum NOTIFICATION_STATUS {
     SENT
     FAILED
     PENDING
+    WAIT
 }

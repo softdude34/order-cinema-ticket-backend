@@ -1,3 +1,6 @@
+/** Exchange chung cho toàn bộ notification queue. */
+export const NOTIFICATION_EXCHANGE = 'notification';
+
 /**
  * Binding keys cho 3 notification queue.
  * Thứ tự trong mảng là cố định — queue tương ứng phải được bind

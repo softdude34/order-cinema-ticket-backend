@@ -1,12 +1,25 @@
-import { NotFoundException } from '@nestjs/common';
+jest.mock('../../../../module/core-module/infra/logger/logger.service', () => ({
+  MyLogger: class MyLogger {},
+}));
+
+import {
+  BadRequestException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   NOTIFICATION_STATUS,
+  OUTBOX_STATUS,
   TYPE_EVENT,
   type Notification,
 } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { NotificationService } from '../../../../module/core-module/notification/notification.service';
 import { FindNotificationsDto } from '../../../../module/core-module/notification/dto/find-notifications.dto';
+import {
+  NOTIFICATION_BINDING_KEYS,
+  NOTIFICATION_EXCHANGE,
+} from '../../../../module/core-module/notification/type';
 
 const notification = {
   id: 1,
@@ -18,6 +31,12 @@ const notification = {
   updatedAt: new Date(),
 } as Notification;
 
+const createDto = {
+  content: 'hello',
+  typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
+  receiverId: 'user-1',
+};
+
 describe('NotificationService', () => {
   let create: jest.Mock;
   let findUnique: jest.Mock;
@@ -25,6 +44,10 @@ describe('NotificationService', () => {
   let count: jest.Mock;
   let update: jest.Mock;
   let remove: jest.Mock;
+  let outBoxCreate: jest.Mock;
+  let transaction: jest.Mock;
+  let areAllQueuesOverloaded: jest.Mock;
+  let publish: jest.Mock;
   let service: NotificationService;
 
   beforeEach(() => {
@@ -34,17 +57,37 @@ describe('NotificationService', () => {
     count = jest.fn();
     update = jest.fn();
     remove = jest.fn();
+    outBoxCreate = jest.fn();
+    areAllQueuesOverloaded = jest.fn();
+    publish = jest.fn();
 
-    service = new NotificationService({
-      notification: {
-        create,
-        findUnique,
-        findMany,
-        count,
-        update,
-        delete: remove,
-      },
-    } as never);
+    const tx = {
+      notification: { create },
+      outBox: { create: outBoxCreate },
+    };
+
+    transaction = jest.fn((callback: (client: typeof tx) => Promise<unknown>) =>
+      callback(tx),
+    );
+
+    service = new NotificationService(
+      {
+        notification: {
+          create,
+          findUnique,
+          findMany,
+          count,
+          update,
+          delete: remove,
+        },
+        outBox: {
+          create: outBoxCreate,
+        },
+        $transaction: transaction,
+      } as never,
+      { areAllQueuesOverloaded } as never,
+      { publish } as never,
+    );
   });
 
   it('creates a PENDING notification', async () => {
@@ -52,25 +95,17 @@ describe('NotificationService', () => {
       Promise.resolve({ ...data, id: 1 }),
     );
 
-    const result = await service.createNotification({
-      content: 'hello',
-      typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
-      receiverId: 'user-1',
-    });
+    const result = await service.createNotification(createDto);
 
     expect(create).toHaveBeenCalledWith({
       data: {
-        content: 'hello',
-        typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
-        receiverId: 'user-1',
+        ...createDto,
         status: NOTIFICATION_STATUS.PENDING,
       },
     });
     expect(result).toEqual({
       id: 1,
-      content: 'hello',
-      typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
-      receiverId: 'user-1',
+      ...createDto,
       status: NOTIFICATION_STATUS.PENDING,
     });
   });
@@ -79,15 +114,122 @@ describe('NotificationService', () => {
     const error = new Error('database down');
     create.mockRejectedValue(error);
 
-    await expect(
-      service.createNotification({
-        content: 'hello',
-        typeEvent: TYPE_EVENT.INTERNAL_NOTIFICATION,
-        receiverId: 'user-1',
-      }),
-    ).rejects.toBe(error);
+    await expect(service.createNotification(createDto)).rejects.toBe(error);
 
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  describe('sendNotification', () => {
+    it('persists PENDING + PROCESSING and publishes both ids', async () => {
+      areAllQueuesOverloaded.mockResolvedValue(false);
+      create.mockImplementation(({ data }: { data: Notification }) =>
+        Promise.resolve({ ...data, id: 1 }),
+      );
+      outBoxCreate.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve({ ...data, id: 10 }),
+      );
+      publish.mockResolvedValue(true);
+
+      const result = await service.sendNotification(createDto);
+
+      expect(create).toHaveBeenCalledWith({
+        data: {
+          ...createDto,
+          status: NOTIFICATION_STATUS.PENDING,
+        },
+      });
+      expect(outBoxCreate).toHaveBeenCalledWith({
+        data: {
+          typeEvent: createDto.typeEvent,
+          status: OUTBOX_STATUS.PROCESSING,
+          referenceId: 1,
+        },
+      });
+      expect(publish).toHaveBeenCalledTimes(1);
+
+      const published = publish.mock.calls[0][0] as {
+        exchange: string;
+        bindingKey: string;
+        payload: { notificationId: number; outboxId: number };
+      };
+
+      expect(published.exchange).toBe(NOTIFICATION_EXCHANGE);
+      expect(NOTIFICATION_BINDING_KEYS).toContain(published.bindingKey);
+      expect(published.payload).toEqual({
+        notificationId: 1,
+        outboxId: 10,
+      });
+      expect(result.status).toBe(NOTIFICATION_STATUS.PENDING);
+    });
+
+    it('stores WAIT without OutBox or publish when every queue is overloaded', async () => {
+      areAllQueuesOverloaded.mockResolvedValue(true);
+      create.mockImplementation(({ data }: { data: Notification }) =>
+        Promise.resolve({ ...data, id: 1 }),
+      );
+
+      const result = await service.sendNotification(createDto);
+
+      expect(create).toHaveBeenCalledWith({
+        data: {
+          ...createDto,
+          status: NOTIFICATION_STATUS.WAIT,
+        },
+      });
+      expect(transaction).not.toHaveBeenCalled();
+      expect(outBoxCreate).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+      expect(result.status).toBe(NOTIFICATION_STATUS.WAIT);
+    });
+
+    it('rejects EMAIL notifications until email delivery exists', async () => {
+      await expect(
+        service.sendNotification({
+          ...createDto,
+          typeEvent: TYPE_EVENT.EMAIL,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(areAllQueuesOverloaded).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('throws and leaves rows untouched when publish returns false', async () => {
+      areAllQueuesOverloaded.mockResolvedValue(false);
+      create.mockImplementation(({ data }: { data: Notification }) =>
+        Promise.resolve({ ...data, id: 1 }),
+      );
+      outBoxCreate.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve({ ...data, id: 10 }),
+      );
+      publish.mockResolvedValue(false);
+
+      await expect(service.sendNotification(createDto)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('propagates publish errors without changing statuses', async () => {
+      const error = new Error('broker down');
+      areAllQueuesOverloaded.mockResolvedValue(false);
+      create.mockImplementation(({ data }: { data: Notification }) =>
+        Promise.resolve({ ...data, id: 1 }),
+      );
+      outBoxCreate.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve({ ...data, id: 10 }),
+      );
+      publish.mockRejectedValue(error);
+
+      await expect(service.sendNotification(createDto)).rejects.toBe(error);
+
+      expect(update).not.toHaveBeenCalled();
+    });
   });
 
   it('throws NotFound when the notification does not exist', async () => {

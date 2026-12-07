@@ -66,6 +66,12 @@ _Avoid_: Showtime session, Screening
 A rejected login or token refresh that exposes one fixed message regardless of internal cause.
 _Avoid_: Invalid credentials, Invalid login
 
+### Notifications
+
+**Notification**:
+An internal web message addressed to one User, distinct from email.
+_Avoid_: Email, Alert, Message
+
 ### Discovery (defined, not yet implemented)
 
 **EventTracking**:

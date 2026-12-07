@@ -11,8 +11,15 @@ export interface PaginatedNotifications {
   totalPages: number;
 }
 
+export interface NotificationMessage {
+  outboxId: number;
+  notificationId: number;
+}
+
 export interface NotificationInterface {
   createNotification(dto: CreateNotificationDto): Promise<Notification>;
+
+  sendNotification(dto: CreateNotificationDto): Promise<Notification>;
 
   findNotifications(dto: FindNotificationsDto): Promise<PaginatedNotifications>;
 

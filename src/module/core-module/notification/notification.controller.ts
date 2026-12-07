@@ -53,10 +53,10 @@ export class NotificationController {
       },
     },
   })
-  @ApiCreatedResponse({ description: 'Notification created successfully' })
+  @ApiCreatedResponse({ description: 'Notification queued successfully' })
   @ApiBadRequestResponse({ description: 'Invalid notification payload' })
-  createNotification(@Body() dto: CreateNotificationDto) {
-    return this.notificationService.createNotification(dto);
+  sendNotification(@Body() dto: CreateNotificationDto) {
+    return this.notificationService.sendNotification(dto);
   }
 
   @Post('find')
@@ -74,7 +74,7 @@ export class NotificationController {
         },
         status: {
           type: 'string',
-          enum: ['PENDING', 'SENT', 'FAILED'],
+          enum: ['WAIT', 'PENDING', 'SENT', 'FAILED'],
         },
         receiverId: { type: 'string', example: 'user-id-or-email' },
       },
@@ -121,7 +121,7 @@ export class NotificationController {
         receiverId: { type: 'string', example: 'user-id-or-email' },
         status: {
           type: 'string',
-          enum: ['PENDING', 'SENT', 'FAILED'],
+          enum: ['WAIT', 'PENDING', 'SENT', 'FAILED'],
         },
       },
     },

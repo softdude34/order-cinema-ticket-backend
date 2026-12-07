@@ -5,6 +5,8 @@ jest.mock('../../../../module/core-module/infra/logger/logger.service', () => ({
 import {
   LoadBalancerService,
   NOTIFICATION_QUEUE_CAPACITY,
+  NOTIFICATION_QUEUE_OVERLOAD_CACHE_KEY,
+  NOTIFICATION_QUEUE_OVERLOAD_CACHE_TTL_MS,
   NOTIFICATION_QUEUE_OVERLOAD_RATIO,
 } from '../../../../module/core-module/notification/load-balancer.service';
 import { NOTIFICATION_BINDING_KEYS } from '../../../../module/core-module/notification/type';
@@ -21,12 +23,22 @@ const overloadThreshold = Math.floor(
 
 describe('LoadBalancerService', () => {
   let getQueue: jest.Mock;
+  let cacheGet: jest.Mock;
+  let cacheSet: jest.Mock;
   let loadBalancer: LoadBalancerService;
 
   beforeEach(() => {
     getQueue = jest.fn();
+    cacheGet = jest.fn().mockResolvedValue(null);
+    cacheSet = jest.fn().mockResolvedValue(undefined);
 
-    loadBalancer = new LoadBalancerService({ getQueue } as never);
+    loadBalancer = new LoadBalancerService(
+      { getQueue } as never,
+      {
+        get: cacheGet,
+        set: cacheSet,
+      } as never,
+    );
   });
 
   const mockQueues = (...messageCounts: number[]): void => {
@@ -45,7 +57,7 @@ describe('LoadBalancerService', () => {
     );
   };
 
-  it('reads the message count of all three queues', async () => {
+  it('reads the message count of all three queues on a cache miss', async () => {
     mockQueues(0, 0, 0);
 
     await loadBalancer.areAllQueuesOverloaded();
@@ -70,5 +82,46 @@ describe('LoadBalancerService', () => {
     mockQueues(overloadThreshold + 1, overloadThreshold, overloadThreshold + 1);
 
     await expect(loadBalancer.areAllQueuesOverloaded()).resolves.toBe(false);
+  });
+
+  it('uses a cached overload state without calling the broker', async () => {
+    cacheGet.mockResolvedValue(true);
+
+    await expect(loadBalancer.areAllQueuesOverloaded()).resolves.toBe(true);
+
+    expect(getQueue).not.toHaveBeenCalled();
+  });
+
+  it('does not mistake a cached false for a cache miss', async () => {
+    cacheGet.mockResolvedValue(false);
+
+    await expect(loadBalancer.areAllQueuesOverloaded()).resolves.toBe(false);
+
+    expect(getQueue).not.toHaveBeenCalled();
+  });
+
+  it('caches the broker result for one second', async () => {
+    mockQueues(
+      overloadThreshold + 1,
+      overloadThreshold + 1,
+      overloadThreshold + 1,
+    );
+
+    await loadBalancer.areAllQueuesOverloaded();
+
+    expect(cacheSet).toHaveBeenCalledWith(
+      NOTIFICATION_QUEUE_OVERLOAD_CACHE_KEY,
+      true,
+      NOTIFICATION_QUEUE_OVERLOAD_CACHE_TTL_MS,
+    );
+  });
+
+  it('falls back to the broker when Redis is unavailable', async () => {
+    cacheGet.mockRejectedValue(new Error('redis down'));
+    mockQueues(0, 0, 0);
+
+    await expect(loadBalancer.areAllQueuesOverloaded()).resolves.toBe(false);
+
+    expect(getQueue).toHaveBeenCalledTimes(NOTIFICATION_BINDING_KEYS.length);
   });
 });
