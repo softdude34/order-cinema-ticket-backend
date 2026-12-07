@@ -4,7 +4,10 @@ import { PrismaService } from '../infra/prisma/prisma.service';
 import { CreateNotificationDto } from './dto/create-notification.dto';
 import { FindNotificationsDto } from './dto/find-notifications.dto';
 import { UpdateNotificationDto } from './dto/update-notification.dto';
-import type { NotificationInterface, PaginatedNotifications } from './type';
+import type {
+  NotificationInterface,
+  PaginatedNotifications,
+} from './notification.interface';
 
 @Injectable()
 export class NotificationService implements NotificationInterface {
