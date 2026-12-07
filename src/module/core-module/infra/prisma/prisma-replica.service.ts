@@ -18,7 +18,7 @@ export class PrismaReplicaService
     const connectionString =
       replicaUrl ?? configService.getOrThrow<string>('DATABASE_URL');
 
-    const adapter = new PrismaPg({ connectionString });
+    const adapter = new PrismaPg({ connectionString, max: 30 });
 
     super({ adapter });
   }

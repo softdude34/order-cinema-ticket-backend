@@ -24,6 +24,7 @@ import type {
 import {
   RABBITMQ_CONNECTION,
   RABBITMQ_INITIAL_CONNECT_TIMEOUT_MS,
+  type RabbitmqExchangeType,
 } from './rabbitmq.constants';
 
 const CONTEXT = 'RabbitMQ';
@@ -106,18 +107,43 @@ export class RabbitmqService
     return this.toQueueInfo(result);
   }
 
+  private declaredExchanges = new Set<string>();
+  private declaringExchange: Promise<void> | null = null;
+
+  private async ensureExchange(
+    exchange: string,
+    type: RabbitmqExchangeType,
+  ): Promise<void> {
+    if (this.declaredExchanges.has(exchange)) return;
+
+    if (!this.declaringExchange) {
+      this.declaringExchange = (async () => {
+        await this.publisherChannel.waitForConnect();
+        await this.publisherChannel.assertExchange(exchange, type, {
+          durable: true,
+        });
+        this.declaredExchanges.add(exchange);
+      })().finally(() => {
+        this.declaringExchange = null;
+      });
+    }
+
+    await this.declaringExchange;
+    if (!this.declaredExchanges.has(exchange)) {
+      // Retry once if a concurrent declaration raced.
+      await this.publisherChannel.waitForConnect();
+      await this.publisherChannel.assertExchange(exchange, type, {
+        durable: true,
+      });
+      this.declaredExchanges.add(exchange);
+    }
+  }
+
   async publish(dto: PublishMessageDto): Promise<boolean> {
     // Internal callers pass plain objects; instantiate so DTO defaults apply.
     dto = Object.assign(new PublishMessageDto(), dto);
 
-    await this.publisherChannel.waitForConnect();
-    await this.publisherChannel.assertExchange(
-      dto.exchange,
-      dto.exchangeType!,
-      {
-        durable: true,
-      },
-    );
+    await this.ensureExchange(dto.exchange, dto.exchangeType!);
 
     return this.publisherChannel.publish(
       dto.exchange,

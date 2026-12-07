@@ -27,14 +27,31 @@ export class LoadBalancerService {
    * true khi cả 3 queue đều vượt quá 90% sức chứa.
    * `messageCount` là số message ready, không gồm message đang unacked.
    */
+  private pendingCheck: Promise<boolean> | null = null;
+
   async areAllQueuesOverloaded(): Promise<boolean> {
     const cached = await this.getCachedOverload();
     if (cached !== null) return cached;
 
-    const overloaded = await this.checkQueues();
-    await this.setCachedOverload(overloaded);
+    if (!this.pendingCheck) {
+      this.pendingCheck = (async () => {
+        try {
+          const overloaded = await this.checkQueues();
+          await this.setCachedOverload(overloaded);
+          return overloaded;
+        } catch (error) {
+          this.pendingCheck = null;
+          throw error;
+        }
+      })();
+      // Clear the in-flight promise once it settles so a later cache miss
+      // can trigger a fresh check.
+      void this.pendingCheck.finally(() => {
+        this.pendingCheck = null;
+      });
+    }
 
-    return overloaded;
+    return this.pendingCheck;
   }
 
   private async getCachedOverload(): Promise<boolean | null> {
